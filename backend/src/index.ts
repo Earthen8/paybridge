@@ -47,7 +47,7 @@ app.use('/api/invoices', invoiceRouter);
 app.use('/api/verification', verificationRouter);
 app.use('/api/crypto', cryptoRouter);
 
-// Direct webhook alias for Midtrans Notification URL configuration (ngrok / Cloudflare Tunnel)
+// Direct webhook alias for Xendit Callback URL configuration (ngrok / Cloudflare Tunnel)
 app.use('/api', verificationRouter);
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -67,15 +67,18 @@ if (fs.existsSync(frontendDistDir)) {
 app.use(errorHandler);
 
 async function bootstrapServer(): Promise<void> {
-  if (env.PAYMENT_GATEWAY_MODE === 'MIDTRANS_PRODUCTION') {
-    if (env.MIDTRANS_SERVER_KEY.includes('SAMPLE_KEY')) {
+  if (env.PAYMENT_GATEWAY_MODE === 'XENDIT_PRODUCTION') {
+    if (
+      env.XENDIT_SECRET_KEY.includes('SAMPLE_KEY') ||
+      env.XENDIT_SECRET_KEY.startsWith('xnd_development_')
+    ) {
       throw new Error(
-        'Cannot start in MIDTRANS_PRODUCTION mode with a sample MIDTRANS_SERVER_KEY.',
+        'Cannot start in XENDIT_PRODUCTION mode with a sample or development XENDIT_SECRET_KEY.',
       );
     }
     if (env.JWT_SECRET.includes('change-in-production')) {
       throw new Error(
-        'Cannot start in MIDTRANS_PRODUCTION mode with the default development JWT_SECRET.',
+        'Cannot start in XENDIT_PRODUCTION mode with the default development JWT_SECRET.',
       );
     }
   }
@@ -85,7 +88,7 @@ async function bootstrapServer(): Promise<void> {
 
   app.listen(env.PORT, () => {
     console.log(`[PayBridge Backend] Running on http://localhost:${env.PORT}`);
-    console.log(`[PayBridge Webhook] Midtrans Notification URL: /api/webhooks/midtrans`);
+    console.log(`[PayBridge Webhook] Xendit Callback URL: /api/webhooks/xendit`);
   });
 }
 

@@ -90,7 +90,7 @@ model PaymentTransaction {
   invoice                Invoice                  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   orderId                String                   @unique
   gatewayTransactionId   String?
-  gatewayName            String                   @default("MIDTRANS")
+  gatewayName            String                   @default("XENDIT")
   amountIdr              Int
   qrisString             String
   qrisUrl                String?

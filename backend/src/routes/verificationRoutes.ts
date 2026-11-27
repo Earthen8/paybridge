@@ -11,22 +11,29 @@ import {
 } from '../services/simulationService.js';
 import {
   getSystemReliabilityReport,
+  NormalizedXenditWebhookInput,
   pollTransactionStatus,
-  processMidtransWebhook,
+  processXenditWebhook,
   runTransactionReconciliation,
 } from '../services/verificationService.js';
 
 export const verificationRouter = Router();
 
-const midtransWebhookSchema = z.object({
-  order_id: z.string().min(1, 'order_id is required'),
-  transaction_id: z.string().optional(),
-  transaction_status: z.string().min(1, 'transaction_status is required'),
-  status_code: z.string().default('200'),
-  gross_amount: z.string().min(1, 'gross_amount is required'),
-  signature_key: z.string().min(1, 'signature_key is required'),
-  settlement_time: z.string().optional(),
+const xenditNestedDataSchema = z.object({
+  id: z.string().optional(),
+  qr_id: z.string().optional(),
+  reference_id: z.string().min(1, 'reference_id is required'),
+  amount: z.coerce.number().positive(),
+  status: z.string().min(1, 'status is required'),
 });
+
+const xenditWebhookSchema = z.union([
+  z.object({
+    event: z.string().optional(),
+    data: xenditNestedDataSchema,
+  }),
+  xenditNestedDataSchema,
+]);
 
 const singleSimulationSchema = z.object({
   orderId: z.string().min(1, 'orderId is required'),
@@ -43,10 +50,30 @@ const batchBenchmarkSchema = z.object({
   duplicateFactor: z.coerce.number().int().min(2).max(10).optional(),
 });
 
-verificationRouter.post('/webhooks/midtrans', async (request, response, next) => {
+function normalizeXenditWebhookPayload(
+  parsed: z.infer<typeof xenditWebhookSchema>,
+  rawBody: Record<string, unknown>,
+): NormalizedXenditWebhookInput {
+  const data = 'data' in parsed ? parsed.data : parsed;
+  return {
+    orderId: data.reference_id,
+    gatewayTransactionId: data.id,
+    qrId: data.qr_id,
+    transactionStatus: data.status,
+    amount: data.amount,
+    rawPayload: rawBody,
+  };
+}
+
+verificationRouter.post('/webhooks/xendit', async (request, response, next) => {
   try {
-    const validatedPayload = midtransWebhookSchema.parse(request.body);
-    const result = await processMidtransWebhook(validatedPayload);
+    const validatedPayload = xenditWebhookSchema.parse(request.body);
+    const callbackToken = String(request.headers['x-callback-token'] ?? '');
+    const normalized = normalizeXenditWebhookPayload(
+      validatedPayload,
+      request.body as Record<string, unknown>,
+    );
+    const result = await processXenditWebhook(normalized, callbackToken);
     response.json(result);
   } catch (error) {
     next(error);
@@ -151,4 +178,3 @@ verificationRouter.get('/audit-logs', requireAuth, async (request, response, nex
     next(error);
   }
 });
-

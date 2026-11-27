@@ -177,7 +177,7 @@ export function AuditLogsPage() {
       ) : webhookEvents.length === 0 ? (
         <EmptyState
           title="Belum ada event webhook tercatat"
-          description="Jalankan simulasi pembayaran atau terima notifikasi dari Midtrans untuk melihat payload yang tercatat."
+          description="Jalankan simulasi pembayaran atau terima notifikasi dari Xendit untuk melihat payload yang tercatat."
         />
       ) : (
         <div className="paper-card overflow-hidden">
@@ -188,7 +188,7 @@ export function AuditLogsPage() {
                   <th className="py-3.5 px-4">Waktu Diterima</th>
                   <th className="py-3.5 px-4">Order ID</th>
                   <th className="py-3.5 px-4">Status Gateway</th>
-                  <th className="py-3.5 px-4">Validasi SHA-512</th>
+                  <th className="py-3.5 px-4">Validasi Callback Token</th>
                   <th className="py-3.5 px-4">Idempotency</th>
                   <th className="py-3.5 px-4">Skenario</th>
                   <th className="py-3.5 px-4">Waktu Proses</th>

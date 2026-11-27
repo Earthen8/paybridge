@@ -6,93 +6,124 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { AppError } from '../utils/appError.js';
-import { createMidtransSignature, generateRandomHexToken } from '../utils/tokenUtils.js';
-import { fetchGatewayTransactionStatus, mapMidtransStatusToEnum } from './midtransService.js';
+import {
+  createWebhookVerificationDigest,
+  generateRandomHexToken,
+  verifyXenditCallbackToken,
+} from '../utils/tokenUtils.js';
+import { fetchGatewayTransactionStatus, mapXenditStatusToEnum } from './xenditService.js';
 
-export interface MidtransWebhookPayload {
-  order_id: string;
-  transaction_id?: string;
-  transaction_status: string;
-  status_code: string;
-  gross_amount: string;
-  signature_key: string;
-  settlement_time?: string;
+export interface NormalizedXenditWebhookInput {
+  orderId: string;
+  gatewayTransactionId?: string;
+  qrId?: string;
+  transactionStatus: string;
+  amount: number;
+  rawPayload: Record<string, unknown>;
   scenario?: SimulationScenario;
 }
 
-export async function processMidtransWebhook(payload: MidtransWebhookPayload) {
+export function validateWebhookAmount(
+  expectedAmountIdr: number,
+  receivedAmount: number | string,
+): boolean {
+  const numericAmount = Math.round(Number(receivedAmount));
+  if (Number.isNaN(numericAmount) || numericAmount <= 0) {
+    return false;
+  }
+  return numericAmount === expectedAmountIdr;
+}
+
+export async function processXenditWebhook(
+  payload: NormalizedXenditWebhookInput,
+  callbackToken: string,
+) {
   const startedAtMs = Date.now();
-  const transaction = await prisma.paymentTransaction.findUnique({
-    where: { orderId: payload.order_id },
-    include: { invoice: true },
-  });
+  const transaction = await findTransactionForWebhook(payload);
 
   if (!transaction) {
     throw new AppError(
-      `Webhook processing failed because Order ID "${payload.order_id}" was not found.`,
+      `Webhook processing failed because Reference ID "${payload.orderId}" was not found.`,
       404,
       'TRANSACTION_NOT_FOUND',
-      'Verify that the order_id in the webhook payload exists in PayBridge.',
+      'Verify that reference_id or qr_id in the Xendit webhook payload exists in PayBridge.',
     );
   }
 
-  const expectedSignature = createMidtransSignature(
-    payload.order_id,
-    payload.status_code,
-    payload.gross_amount,
+  const digest = createWebhookVerificationDigest(
+    transaction.orderId,
+    payload.transactionStatus,
+    payload.amount,
   );
-  const isSignatureValid = payload.signature_key === expectedSignature;
 
-  if (!isSignatureValid) {
-    return recordRejectedWebhook(transaction.id, transaction.invoiceId, payload, startedAtMs);
+  if (!verifyXenditCallbackToken(callbackToken)) {
+    return recordRejectedWebhook(transaction.id, transaction.invoiceId, transaction.orderId, payload, digest, startedAtMs);
   }
 
-  const webhookAmountIdr = Math.round(Number(payload.gross_amount));
-  if (Number.isNaN(webhookAmountIdr) || webhookAmountIdr !== transaction.amountIdr) {
+  if (!validateWebhookAmount(transaction.amountIdr, payload.amount)) {
     throw new AppError(
-      `Webhook amount mismatch for ${payload.order_id}: expected ${transaction.amountIdr}, received ${payload.gross_amount}.`,
+      `Webhook amount mismatch for ${transaction.orderId}: expected ${transaction.amountIdr}, received ${payload.amount}.`,
       400,
       'WEBHOOK_AMOUNT_MISMATCH',
-      'Verify that gross_amount in the gateway notification matches the invoice amount.',
+      'Verify that the payment amount in the Xendit notification matches the invoice amount.',
     );
   }
 
   const existingProcessedWebhook = await prisma.webhookEvent.findFirst({
     where: {
-      orderId: payload.order_id,
-      transactionStatus: payload.transaction_status,
+      orderId: transaction.orderId,
+      transactionStatus: payload.transactionStatus,
       isSignatureValid: true,
       isDuplicate: false,
     },
   });
 
   if (existingProcessedWebhook || transaction.status === GatewayTransactionStatus.SETTLEMENT) {
-    return recordDuplicateWebhook(transaction.id, transaction.invoiceId, payload, startedAtMs);
+    return recordDuplicateWebhook(transaction.id, transaction.invoiceId, transaction.orderId, payload, digest, startedAtMs);
   }
 
-  return applyValidWebhookTransition(transaction, payload, startedAtMs);
+  return applyValidWebhookTransition(transaction, payload, digest, startedAtMs);
+}
+
+async function findTransactionForWebhook(payload: NormalizedXenditWebhookInput) {
+  const byOrderId = await prisma.paymentTransaction.findUnique({
+    where: { orderId: payload.orderId },
+    include: { invoice: true },
+  });
+  if (byOrderId) {
+    return byOrderId;
+  }
+  if (payload.qrId) {
+    return prisma.paymentTransaction.findFirst({
+      where: { gatewayTransactionId: payload.qrId },
+      include: { invoice: true },
+    });
+  }
+  return null;
 }
 
 async function recordRejectedWebhook(
   transactionId: string,
   invoiceId: string,
-  payload: MidtransWebhookPayload,
+  orderId: string,
+  payload: NormalizedXenditWebhookInput,
+  digest: string,
   startedAtMs: number,
 ): Promise<never> {
   const processingTimeMs = Date.now() - startedAtMs;
   await prisma.webhookEvent.create({
     data: {
       transactionId,
-      orderId: payload.order_id,
-      gatewayTransactionId: payload.transaction_id,
-      idempotencyKey: `invalid-${payload.order_id}-${generateRandomHexToken(6)}`,
-      transactionStatus: payload.transaction_status,
-      signatureKey: payload.signature_key,
+      orderId,
+      gatewayTransactionId: payload.gatewayTransactionId,
+      idempotencyKey: `invalid-${orderId}-${generateRandomHexToken(6)}`,
+      transactionStatus: payload.transactionStatus,
+      signatureKey: digest,
       isSignatureValid: false,
       isDuplicate: false,
       scenario: payload.scenario ?? SimulationScenario.NORMAL,
       processingTimeMs,
-      rawPayload: payload as object,
+      rawPayload: payload.rawPayload as object,
     },
   });
 
@@ -101,41 +132,43 @@ async function recordRejectedWebhook(
       invoiceId,
       transactionId,
       mechanism: VerificationMechanism.WEBHOOK,
-      action: 'WEBHOOK_SIGNATURE_REJECTED',
+      action: 'WEBHOOK_TOKEN_REJECTED',
       isSuccess: false,
       latencyMs: processingTimeMs,
-      message: `Rejected webhook for ${payload.order_id}: invalid SHA-512 signature.`,
+      message: `Rejected Xendit webhook for ${orderId}: invalid x-callback-token.`,
     },
   });
 
   throw new AppError(
-    'Webhook verification failed because signature_key does not match expected SHA-512 digest.',
+    'Webhook verification failed because x-callback-token does not match XENDIT_WEBHOOK_TOKEN.',
     401,
-    'INVALID_WEBHOOK_SIGNATURE',
-    'Ensure MIDTRANS_SERVER_KEY matches the key used to sign the webhook payload.',
+    'INVALID_WEBHOOK_TOKEN',
+    'Ensure the x-callback-token header matches XENDIT_WEBHOOK_TOKEN configured in backend/.env.',
   );
 }
 
 async function recordDuplicateWebhook(
   transactionId: string,
   invoiceId: string,
-  payload: MidtransWebhookPayload,
+  orderId: string,
+  payload: NormalizedXenditWebhookInput,
+  digest: string,
   startedAtMs: number,
 ) {
   const processingTimeMs = Date.now() - startedAtMs;
   const event = await prisma.webhookEvent.create({
     data: {
       transactionId,
-      orderId: payload.order_id,
-      gatewayTransactionId: payload.transaction_id,
-      idempotencyKey: `dup-${payload.order_id}-${payload.transaction_status}-${generateRandomHexToken(6)}`,
-      transactionStatus: payload.transaction_status,
-      signatureKey: payload.signature_key,
+      orderId,
+      gatewayTransactionId: payload.gatewayTransactionId,
+      idempotencyKey: `dup-${orderId}-${payload.transactionStatus}-${generateRandomHexToken(6)}`,
+      transactionStatus: payload.transactionStatus,
+      signatureKey: digest,
       isSignatureValid: true,
       isDuplicate: true,
       scenario: payload.scenario ?? SimulationScenario.DUPLICATE_WEBHOOK,
       processingTimeMs,
-      rawPayload: payload as object,
+      rawPayload: payload.rawPayload as object,
     },
   });
 
@@ -147,7 +180,7 @@ async function recordDuplicateWebhook(
       action: 'WEBHOOK_DUPLICATE_IGNORED',
       isSuccess: true,
       latencyMs: processingTimeMs,
-      message: `Idempotency guard prevented duplicate webhook processing for ${payload.order_id}.`,
+      message: `Idempotency guard prevented duplicate webhook processing for ${orderId}.`,
     },
   });
 
@@ -155,7 +188,7 @@ async function recordDuplicateWebhook(
     status: 'DUPLICATE_IGNORED',
     isDuplicate: true,
     webhookEventId: event.id,
-    orderId: payload.order_id,
+    orderId,
   };
 }
 
@@ -168,10 +201,11 @@ async function applyValidWebhookTransition(
     gatewaySettledAt: Date | null;
     createdAt: Date;
   },
-  payload: MidtransWebhookPayload,
+  payload: NormalizedXenditWebhookInput,
+  digest: string,
   startedAtMs: number,
 ) {
-  const mappedStatus = mapMidtransStatusToEnum(payload.transaction_status);
+  const mappedStatus = mapXenditStatusToEnum(payload.transactionStatus);
   const now = new Date();
   const referenceStart = transaction.gatewaySettledAt ?? transaction.createdAt;
   const verificationLatencyMs = Math.max(5, now.getTime() - referenceStart.getTime());
@@ -183,23 +217,23 @@ async function applyValidWebhookTransition(
     newStatus: mappedStatus,
     mechanism: VerificationMechanism.WEBHOOK,
     latencyMs: verificationLatencyMs,
-    message: `Webhook verified ${transaction.orderId} -> ${mappedStatus}.`,
+    message: `Xendit webhook verified ${transaction.orderId} -> ${mappedStatus}.`,
   });
 
   const processingTimeMs = Date.now() - startedAtMs;
   const webhookEvent = await prisma.webhookEvent.create({
     data: {
       transactionId: transaction.id,
-      orderId: payload.order_id,
-      gatewayTransactionId: payload.transaction_id,
-      idempotencyKey: `${payload.order_id}:${payload.transaction_status}`,
-      transactionStatus: payload.transaction_status,
-      signatureKey: payload.signature_key,
+      orderId: transaction.orderId,
+      gatewayTransactionId: payload.gatewayTransactionId,
+      idempotencyKey: `${transaction.orderId}:${payload.transactionStatus}`,
+      transactionStatus: payload.transactionStatus,
+      signatureKey: digest,
       isSignatureValid: true,
       isDuplicate: false,
       scenario: payload.scenario ?? SimulationScenario.NORMAL,
       processingTimeMs,
-      rawPayload: payload as object,
+      rawPayload: payload.rawPayload as object,
     },
   });
 
@@ -207,7 +241,7 @@ async function applyValidWebhookTransition(
     status: 'PROCESSED',
     isDuplicate: false,
     webhookEventId: webhookEvent.id,
-    orderId: payload.order_id,
+    orderId: transaction.orderId,
     newStatus: mappedStatus,
     verificationLatencyMs,
   };
@@ -464,4 +498,3 @@ function computeAverageLatency(items: Array<{ verificationLatencyMs: number | nu
   const sum = validLatencies.reduce((acc, current) => acc + current, 0);
   return Math.round(sum / validLatencies.length);
 }
-

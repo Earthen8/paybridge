@@ -447,7 +447,7 @@ export function PublicPaymentPage() {
                         disabled={isGeneratingQris}
                         className="w-full min-h-11 px-4 rounded-[4px] bg-[var(--stamp)] hover:bg-[var(--stamp-hover)] disabled:opacity-60 text-[var(--stamp-fg)] text-sm font-semibold"
                       >
-                        {isGeneratingQris ? 'Menghubungi Midtrans...' : 'Tampilkan Kode QRIS Sekarang'}
+                        {isGeneratingQris ? 'Menghubungi Xendit...' : 'Tampilkan Kode QRIS Sekarang'}
                       </button>
                     </div>
                   )}

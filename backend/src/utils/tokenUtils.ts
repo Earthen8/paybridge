@@ -35,13 +35,31 @@ export function generateSixDigitOtp(): string {
   return crypto.randomInt(100_000, 1_000_000).toString();
 }
 
-export function createMidtransSignature(
-  orderId: string,
-  statusCode: string,
-  grossAmount: string,
-  serverKey = env.MIDTRANS_SERVER_KEY,
-): string {
-  const rawSignatureInput = `${orderId}${statusCode}${grossAmount}${serverKey}`;
-  return crypto.createHash('sha512').update(rawSignatureInput).digest('hex');
+export function verifyXenditCallbackToken(
+  receivedToken: string,
+  expectedToken = env.XENDIT_WEBHOOK_TOKEN,
+): boolean {
+  const normalizedReceived = receivedToken.trim();
+  const normalizedExpected = expectedToken.trim();
+  if (!normalizedReceived || !normalizedExpected) {
+    return false;
+  }
+
+  const receivedBuffer = Buffer.from(normalizedReceived, 'utf8');
+  const expectedBuffer = Buffer.from(normalizedExpected, 'utf8');
+  if (receivedBuffer.length !== expectedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(receivedBuffer, expectedBuffer);
 }
 
+export function createWebhookVerificationDigest(
+  orderId: string,
+  status: string,
+  amount: number,
+  token = env.XENDIT_WEBHOOK_TOKEN,
+): string {
+  const rawInput = `${orderId}:${status}:${amount}:${token}`;
+  return crypto.createHash('sha256').update(rawInput).digest('hex');
+}

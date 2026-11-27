@@ -13,15 +13,15 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(''),
   RESEND_FROM_EMAIL: z.string().default('PayBridge <onboarding@resend.dev>'),
   PAYMENT_GATEWAY_MODE: z
-    .enum(['SIMULATOR', 'MIDTRANS_SANDBOX', 'MIDTRANS_PRODUCTION'])
+    .enum(['SIMULATOR', 'XENDIT_DEVELOPMENT', 'XENDIT_PRODUCTION'])
     .default('SIMULATOR'),
   ENABLE_SIMULATION_MODE: z
     .string()
     .transform((value) => value === 'true')
     .default('true'),
-  MIDTRANS_SERVER_KEY: z.string().default('SB-Mid-server-SAMPLE_KEY_FOR_TESTING'),
-  MIDTRANS_CLIENT_KEY: z.string().default('SB-Mid-client-SAMPLE_KEY_FOR_TESTING'),
-  MIDTRANS_MERCHANT_ID: z.string().default('G123456789'),
+  XENDIT_SECRET_KEY: z.string().default('xnd_development_SAMPLE_KEY_FOR_TESTING'),
+  XENDIT_WEBHOOK_TOKEN: z.string().default('paybridge-xendit-webhook-token-dev'),
+  XENDIT_API_URL: z.string().url().default('https://api.xendit.co'),
   COINGECKO_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
   COINGECKO_API_KEY: z.string().optional().default(''),
   ENABLE_BACKGROUND_WORKERS: z
@@ -45,7 +45,7 @@ if (!parsedEnv.success) {
 export const env = parsedEnv.data;
 
 export function isSimulationModeActive(): boolean {
-  if (env.PAYMENT_GATEWAY_MODE === 'MIDTRANS_PRODUCTION') {
+  if (env.PAYMENT_GATEWAY_MODE === 'XENDIT_PRODUCTION') {
     return false;
   }
   return env.ENABLE_SIMULATION_MODE;

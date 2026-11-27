@@ -63,8 +63,8 @@ async function seedSampleInvoices(userId: string): Promise<void> {
     data: {
       invoiceId: paidInvoice.id,
       orderId: 'PB-INV-20261110-A101-WH1',
-      gatewayTransactionId: 'mid-tx-001',
-      gatewayName: 'MIDTRANS_SIMULATOR',
+      gatewayTransactionId: 'qr_sim_001',
+      gatewayName: 'XENDIT_SIMULATOR',
       amountIdr: 2_500_000,
       qrisString: '00020101021226610014ID.CO.QRIS.WWW0215ID2026G1234567890303UMI540725000005802ID5909PAYBRIDGE6304A1B2',
       status: GatewayTransactionStatus.SETTLEMENT,
@@ -115,8 +115,8 @@ async function seedSampleInvoices(userId: string): Promise<void> {
     data: {
       invoiceId: pendingInvoice.id,
       orderId: 'PB-INV-20261110-B202-QR1',
-      gatewayTransactionId: 'mid-tx-002',
-      gatewayName: 'MIDTRANS_SIMULATOR',
+      gatewayTransactionId: 'qr_sim_002',
+      gatewayName: 'XENDIT_SIMULATOR',
       amountIdr: 750_000,
       qrisString: '00020101021226610014ID.CO.QRIS.WWW0215ID2026G1234567890303UMI54067500005802ID5909PAYBRIDGE6304C3D4',
       status: GatewayTransactionStatus.PENDING,

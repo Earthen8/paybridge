@@ -65,11 +65,11 @@ export function LegalPage({ section }: LegalPageProps) {
               </p>
               <h2 className="font-display text-lg font-semibold pt-2">1. Data yang Dikumpulkan</h2>
               <p className="text-[var(--ink-muted)]">
-                Kami menyimpan nama, alamat email, nama usaha, rincian invoice, serta catatan verifikasi status transaksi dari payment gateway (Midtrans) guna memastikan keakuratan status pembayaran dan jejak audit.
+                Kami menyimpan nama, alamat email, nama usaha, rincian invoice, serta catatan verifikasi status transaksi dari payment gateway (Xendit) guna memastikan keakuratan status pembayaran dan jejak audit.
               </p>
               <h2 className="font-display text-lg font-semibold pt-2">2. Keamanan Transaksi</h2>
               <p className="text-[var(--ink-muted)]">
-                PayBridge tidak menyimpan data kredensial kartu atau saldo rekening pribadi klien. Seluruh pemrosesan QRIS ditangani oleh payment gateway berizin melalui koneksi terenkripsi HTTPS dan verifikasi tanda tangan SHA-512.
+                PayBridge tidak menyimpan data kredensial kartu atau saldo rekening pribadi klien. Seluruh pemrosesan QRIS ditangani oleh payment gateway berizin melalui koneksi terenkripsi HTTPS dan verifikasi Callback Token Xendit.
               </p>
             </div>
           )}

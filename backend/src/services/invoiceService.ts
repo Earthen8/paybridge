@@ -5,7 +5,7 @@ import { AppError } from '../utils/appError.js';
 import { generateRandomHexToken } from '../utils/tokenUtils.js';
 import { convertIdrToCrypto } from './cryptoRateService.js';
 import { sendInvoiceCopyEmail } from './emailService.js';
-import { createDynamicQrisCharge } from './midtransService.js';
+import { createDynamicQrisCharge } from './xenditService.js';
 
 export interface CreateInvoiceInput {
   userId: string;

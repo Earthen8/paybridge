@@ -4,13 +4,15 @@ import {
   VerificationMechanism,
 } from '@prisma/client';
 import { prisma } from '../config/database.js';
+import { env } from '../config/env.js';
 import { AppError } from '../utils/appError.js';
-import { createMidtransSignature } from '../utils/tokenUtils.js';
 import {
+  NormalizedXenditWebhookInput,
   pollTransactionStatus,
-  processMidtransWebhook,
+  processXenditWebhook,
   runTransactionReconciliation,
 } from './verificationService.js';
+import { simulateXenditSandboxPayment } from './xenditService.js';
 
 export interface SingleTransactionSimulationInput {
   orderId: string;
@@ -44,6 +46,7 @@ export async function simulateTransactionPaymentScenario(
     );
   }
 
+  await simulateXenditSandboxPayment(transaction.gatewayTransactionId, transaction.amountIdr);
   await markSimulatedGatewaySettled(transaction.id, transaction.invoiceId, input.scenario);
 
   if (input.scenario === 'FAILED_WEBHOOK') {
@@ -53,6 +56,7 @@ export async function simulateTransactionPaymentScenario(
   if (input.scenario === 'DELAYED_WEBHOOK') {
     return handleDelayedWebhookScenario(
       transaction.orderId,
+      transaction.gatewayTransactionId,
       transaction.amountIdr,
       input.delayMs ?? 6000,
       input.autoRecoverWithPolling ?? false,
@@ -62,12 +66,17 @@ export async function simulateTransactionPaymentScenario(
   if (input.scenario === 'DUPLICATE_WEBHOOK') {
     return handleDuplicateWebhookScenario(
       transaction.orderId,
+      transaction.gatewayTransactionId,
       transaction.amountIdr,
       input.duplicateCount ?? 4,
     );
   }
 
-  return handleNormalWebhookScenario(transaction.orderId, transaction.amountIdr);
+  return handleNormalWebhookScenario(
+    transaction.orderId,
+    transaction.gatewayTransactionId,
+    transaction.amountIdr,
+  );
 }
 
 async function markSimulatedGatewaySettled(
@@ -90,41 +99,55 @@ async function markSimulatedGatewaySettled(
       mechanism: VerificationMechanism.SIMULATION,
       action: 'GATEWAY_PAYMENT_SETTLED',
       newStatus: GatewayTransactionStatus.SETTLEMENT,
-      message: `Customer completed QRIS payment at gateway (Scenario: ${scenario}).`,
+      message: `Customer completed QRIS payment at Xendit gateway (Scenario: ${scenario}).`,
     },
   });
 }
 
-function buildSignedWebhookPayload(
+function buildXenditWebhookPayload(
   orderId: string,
+  qrId: string | null,
   amountIdr: number,
   scenario: SimulationScenario,
-) {
-  const statusCode = '200';
-  const grossAmount = `${amountIdr}.00`;
-  const signatureKey = createMidtransSignature(orderId, statusCode, grossAmount);
+): NormalizedXenditWebhookInput {
+  const paymentId = `qrpy_sim_${orderId}`;
+  const rawPayload = {
+    event: 'qr.payment',
+    created: new Date().toISOString(),
+    data: {
+      id: paymentId,
+      qr_id: qrId ?? `qr_sim_${orderId}`,
+      reference_id: orderId,
+      currency: 'IDR',
+      amount: amountIdr,
+      status: 'SUCCEEDED',
+    },
+  };
 
   return {
-    order_id: orderId,
-    transaction_id: `mid-sim-${orderId}`,
-    transaction_status: 'settlement',
-    status_code: statusCode,
-    gross_amount: grossAmount,
-    signature_key: signatureKey,
-    settlement_time: new Date().toISOString(),
+    orderId,
+    gatewayTransactionId: paymentId,
+    qrId: qrId ?? undefined,
+    transactionStatus: 'SUCCEEDED',
+    amount: amountIdr,
+    rawPayload,
     scenario,
   };
 }
 
-async function handleNormalWebhookScenario(orderId: string, amountIdr: number) {
-  const payload = buildSignedWebhookPayload(orderId, amountIdr, SimulationScenario.NORMAL);
-  const webhookResult = await processMidtransWebhook(payload);
+async function handleNormalWebhookScenario(
+  orderId: string,
+  qrId: string | null,
+  amountIdr: number,
+) {
+  const payload = buildXenditWebhookPayload(orderId, qrId, amountIdr, SimulationScenario.NORMAL);
+  const webhookResult = await processXenditWebhook(payload, env.XENDIT_WEBHOOK_TOKEN);
   return {
     scenario: 'NORMAL',
     orderId,
     webhookDelivered: true,
     webhookResult,
-    explanation: 'Webhook delivered immediately and verified with valid SHA-512 signature.',
+    explanation: 'Xendit webhook delivered immediately and verified with valid x-callback-token.',
   };
 }
 
@@ -149,24 +172,26 @@ async function handleFailedWebhookScenario(orderId: string, autoRecoverWithPolli
     recoveredBy: 'POLLING',
     pollingResult,
     explanation:
-      'Webhook was dropped, but Active Polling queried Midtrans Status API and recovered the status to PAID.',
+      'Webhook was dropped, but Active Polling queried Xendit QR Payments API and recovered the status to PAID.',
   };
 }
 
 async function handleDelayedWebhookScenario(
   orderId: string,
+  qrId: string | null,
   amountIdr: number,
   delayMs: number,
   autoRecoverWithPolling: boolean,
 ) {
-  const payload = buildSignedWebhookPayload(
+  const payload = buildXenditWebhookPayload(
     orderId,
+    qrId,
     amountIdr,
     SimulationScenario.DELAYED_WEBHOOK,
   );
 
   setTimeout(() => {
-    processMidtransWebhook(payload).catch(() => {
+    processXenditWebhook(payload, env.XENDIT_WEBHOOK_TOKEN).catch(() => {
       // Background delayed webhook completed
     });
   }, delayMs);
@@ -194,18 +219,20 @@ async function handleDelayedWebhookScenario(
 
 async function handleDuplicateWebhookScenario(
   orderId: string,
+  qrId: string | null,
   amountIdr: number,
   duplicateCount: number,
 ) {
-  const payload = buildSignedWebhookPayload(
+  const payload = buildXenditWebhookPayload(
     orderId,
+    qrId,
     amountIdr,
     SimulationScenario.DUPLICATE_WEBHOOK,
   );
 
   const deliveryResults = [];
   for (let attempt = 1; attempt <= duplicateCount; attempt += 1) {
-    const result = await processMidtransWebhook(payload);
+    const result = await processXenditWebhook(payload, env.XENDIT_WEBHOOK_TOKEN);
     deliveryResults.push({ attempt, ...result });
   }
 
@@ -219,7 +246,7 @@ async function handleDuplicateWebhookScenario(
     processedCount,
     duplicateIgnoredCount,
     deliveryResults,
-    explanation: `Sent ${duplicateCount} identical webhooks. Exactly ${processedCount} mutated state and ${duplicateIgnoredCount} duplicates were blocked by the idempotency guard.`,
+    explanation: `Sent ${duplicateCount} identical Xendit webhooks. Exactly ${processedCount} mutated state and ${duplicateIgnoredCount} duplicates were blocked by the idempotency guard.`,
   };
 }
 
@@ -266,7 +293,7 @@ export async function runResearchBenchmarkSimulation(input: BatchBenchmarkInput)
   return savedRun;
 }
 
-function simulateScenarioMetrics(
+export function simulateScenarioMetrics(
   scenario: SimulationScenario,
   sampleSize: number,
   delayMs: number,
@@ -353,4 +380,3 @@ function simulateScenarioMetrics(
     },
   };
 }
-
