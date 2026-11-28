@@ -38,6 +38,7 @@ paybridge/
 ├── docker-compose.demo.yml     # Stack Docker full-stack Demo (port 4001)
 ├── docker-compose.prod.yml     # Stack Docker Production (port 4000)
 ├── package.json                # Root workspace scripts (backend + frontend)
+├── requirements.txt            # Daftar dependensi runtime, backend, dan frontend (mirror package.json)
 ├── backend/                    # Node.js + Express + TypeScript + Prisma ORM
 │   ├── prisma/
 │   │   ├── schema.prisma       # Skema DB: User, Invoice, PaymentTransaction, WebhookEvent, AuditLog, SimulationRun

@@ -1,3 +1,4 @@
+// [DEVELOPED / MODIFIED FROM PRAKTIKUM]: Mesin verifikasi 3-lapis (Webhook + Active Polling + Reconciliation) dengan Idempotency & Amount Guard.
 import {
   GatewayTransactionStatus,
   InvoiceStatus,

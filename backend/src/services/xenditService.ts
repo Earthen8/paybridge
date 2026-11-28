@@ -1,3 +1,4 @@
+// [DEVELOPED / MODIFIED FROM PRAKTIKUM]: Migrasi gateway ke Xendit QR Codes API + Offline Sandbox Simulator tanpa API key eksternal.
 import { GatewayTransactionStatus } from '@prisma/client';
 import { env } from '../config/env.js';
 import { generateRandomHexToken } from '../utils/tokenUtils.js';

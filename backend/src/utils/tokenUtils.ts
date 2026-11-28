@@ -1,3 +1,4 @@
+// [DEVELOPED / MODIFIED FROM PRAKTIKUM]: Penambahan verifyXenditCallbackToken (timing-safe) dan digest SHA-256 untuk audit webhook.
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';

@@ -1,3 +1,4 @@
+// [DEVELOPED / MODIFIED FROM PRAKTIKUM]: Skrip demo offline 1-perintah tanpa API key eksternal maupun database.
 import { SimulationScenario } from '@prisma/client';
 import { env } from '../config/env.js';
 import { convertIdrToCrypto } from '../services/cryptoRateService.js';

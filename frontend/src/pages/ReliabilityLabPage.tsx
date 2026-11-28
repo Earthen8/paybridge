@@ -1,3 +1,4 @@
+// [DEVELOPED / MODIFIED FROM PRAKTIKUM]: Halaman Laboratorium Reliabilitas untuk pengujian interaktif 3-lapis vs Webhook-Only.
 import { CheckCircle2, Play, RefreshCw } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState, ErrorState, LoadingSkeleton } from '../components/DataStates.js';
